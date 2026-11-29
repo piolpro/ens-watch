@@ -1,0 +1,49 @@
+{
+  "name": "ens-watch",
+  "version": "0.1.0",
+  "description": "CLI and GitHub Action to monitor ENS domain expirations and grace periods with exit code, webhook, and GitHub issue alerts",
+  "type": "module",
+  "bin": {
+    "ens-watch": "./dist/cli.js"
+  },
+  "main": "./dist/index.js",
+  "files": [
+    "dist",
+    "action.yml",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "lint": "npm run typecheck"
+  },
+  "keywords": [
+    "ens",
+    "ethereum",
+    "web3",
+    "crypto",
+    "domains",
+    "expiry",
+    "monitoring",
+    "alerts",
+    "cli",
+    "github-action"
+  ],
+  "author": "Piol",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/piolpro/ens-watch.git"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.7.0",
+    "viem": "^2.23.0"
+  }
+}

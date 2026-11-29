@@ -1,0 +1,160 @@
+name: ens-watch
+description: Monitor ENS domain expirations and grace periods with exit code, webhook, and GitHub issue alerts.
+branding:
+  icon: clock
+  color: blue
+inputs:
+  names:
+    description: Space- or newline-separated ENS names to check (e.g. "vitalik.eth nick.eth")
+    required: false
+    default: ""
+  wallets:
+    description: Space- or newline-separated wallet addresses or ENS names to scan for owned names
+    required: false
+    default: ""
+  file:
+    description: Path to a file listing ENS names and/or wallet addresses (one per line)
+    required: false
+    default: ""
+  warn-days:
+    description: Warn when expiry is within this many days
+    required: false
+    default: "30"
+  fail-on:
+    description: Exit 1 on expiring, grace, expired, or never
+    required: false
+    default: expiring
+  format:
+    description: Output format written to the job log (table, markdown, or json)
+    required: false
+    default: table
+  rpc:
+    description: Custom Ethereum mainnet JSON-RPC URL
+    required: false
+    default: ""
+  subgraph:
+    description: Custom ENS subgraph URL for wallet discovery
+    required: false
+    default: ""
+  subgraph-api-key:
+    description: Bearer API key for the ENS subgraph
+    required: false
+    default: ""
+  include-expired:
+    description: Include lapsed names in wallet discovery (true/false)
+    required: false
+    default: "false"
+  include-subnames:
+    description: Include 3LD+ subnames in wallet discovery (true/false)
+    required: false
+    default: "false"
+  webhook:
+    description: Webhook URL for alerts (Discord, Slack, or generic JSON)
+    required: false
+    default: ""
+  webhook-secret:
+    description: Optional HMAC-SHA256 signing secret for webhook requests
+    required: false
+    default: ""
+  webhook-always:
+    description: Send webhook even when all names are healthy (true/false)
+    required: false
+    default: "false"
+  github-issue:
+    description: Open, update, and auto-close a GitHub issue on alerts (true/false)
+    required: false
+    default: "false"
+  github-token:
+    description: GitHub token for issue alerts
+    required: false
+    default: ${{ github.token }}
+outputs:
+  report:
+    description: Path to the JSON report file
+    value: ${{ steps.run.outputs.report }}
+  alerting-count:
+    description: Number of ENS names matching the fail-on threshold
+    value: ${{ steps.run.outputs.alerting-count }}
+runs:
+  using: composite
+  steps:
+    - id: run
+      shell: bash
+      env:
+        INPUT_NAMES: ${{ inputs.names }}
+        INPUT_WALLETS: ${{ inputs.wallets }}
+        INPUT_FILE: ${{ inputs.file }}
+        INPUT_WARN_DAYS: ${{ inputs.warn-days }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_FORMAT: ${{ inputs.format }}
+        INPUT_RPC: ${{ inputs.rpc }}
+        INPUT_SUBGRAPH: ${{ inputs.subgraph }}
+        INPUT_SUBGRAPH_API_KEY: ${{ inputs.subgraph-api-key }}
+        INPUT_INCLUDE_EXPIRED: ${{ inputs.include-expired }}
+        INPUT_INCLUDE_SUBNAMES: ${{ inputs.include-subnames }}
+        INPUT_WEBHOOK: ${{ inputs.webhook }}
+        INPUT_WEBHOOK_SECRET: ${{ inputs.webhook-secret }}
+        INPUT_WEBHOOK_ALWAYS: ${{ inputs.webhook-always }}
+        INPUT_GITHUB_ISSUE: ${{ inputs.github-issue }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: |
+        set -euo pipefail
+
+        args=(--warn-days "$INPUT_WARN_DAYS" --no-color)
+
+        if [ -n "$INPUT_FILE" ]; then
+          args+=(--file "$INPUT_FILE")
+        fi
+        if [ -n "$INPUT_RPC" ]; then
+          args+=(--rpc "$INPUT_RPC")
+        fi
+        if [ -n "$INPUT_SUBGRAPH" ]; then
+          args+=(--subgraph "$INPUT_SUBGRAPH")
+        fi
+        if [ -n "$INPUT_SUBGRAPH_API_KEY" ]; then
+          args+=(--subgraph-api-key "$INPUT_SUBGRAPH_API_KEY")
+        fi
+        if [ "$INPUT_INCLUDE_EXPIRED" = "true" ]; then
+          args+=(--include-expired)
+        fi
+        if [ "$INPUT_INCLUDE_SUBNAMES" = "true" ]; then
+          args+=(--include-subnames)
+        fi
+
+        for w in $INPUT_WALLETS; do
+          args+=(--wallet "$w")
+        done
+        for n in $INPUT_NAMES; do
+          args+=("$n")
+        done
+
+        report="$RUNNER_TEMP/ens-watch.json"
+        echo "report=$report" >> "$GITHUB_OUTPUT"
+
+        # 1) Generate JSON report (never fails on alert)
+        node "$GITHUB_ACTION_PATH/dist/cli.js" "${args[@]}" --format json --fail-on never > "$report"
+
+        alerting_count="$(node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log(r.alerting?.length ?? 0);' "$report")"
+        echo "alerting-count=$alerting_count" >> "$GITHUB_OUTPUT"
+
+        # 2) Append Markdown table to GitHub job summary
+        if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+          node "$GITHUB_ACTION_PATH/dist/cli.js" "${args[@]}" --format markdown --fail-on never >> "$GITHUB_STEP_SUMMARY" || true
+        fi
+
+        # 3) Run final pass with configured format, alerts, and exit code
+        alert_args=()
+        if [ -n "$INPUT_WEBHOOK" ]; then
+          alert_args+=(--webhook "$INPUT_WEBHOOK")
+        fi
+        if [ -n "$INPUT_WEBHOOK_SECRET" ]; then
+          alert_args+=(--webhook-secret "$INPUT_WEBHOOK_SECRET")
+        fi
+        if [ "$INPUT_WEBHOOK_ALWAYS" = "true" ]; then
+          alert_args+=(--webhook-always)
+        fi
+        if [ "$INPUT_GITHUB_ISSUE" = "true" ]; then
+          alert_args+=(--github-issue)
+        fi
+
+        node "$GITHUB_ACTION_PATH/dist/cli.js" "${args[@]}" "${alert_args[@]}" --format "$INPUT_FORMAT" --fail-on "$INPUT_FAIL_ON"
