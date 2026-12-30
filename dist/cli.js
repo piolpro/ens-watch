@@ -16735,10 +16735,10 @@ async function syncGitHubIssue(summary, options) {
     );
   }
   let existing = (await listRes.json()).find(
-    (i) => i.title.startsWith(ISSUE_TITLE_PREFIX)
+    (i) => !i.pull_request && i.title.startsWith(ISSUE_TITLE_PREFIX) && !!i.body?.includes("<!-- ens-watch-managed -->")
   );
   if (summary.alerting.length === 0) {
-    if (existing && autoClose) {
+    if (existing && autoClose && summary.total > 0 && summary.counts.error === 0) {
       await fetchFn(`${base}/repos/${repo}/issues/${existing.number}/comments`, {
         method: "POST",
         headers,

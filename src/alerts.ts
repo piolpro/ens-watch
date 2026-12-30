@@ -164,6 +164,7 @@ export interface GitHubIssueResult {
 }
 
 interface GitHubIssue {
+  pull_request?: unknown;
   number: number;
   title: string;
   html_url: string;
@@ -211,11 +212,11 @@ export async function syncGitHubIssue(
   }
   const openIssues = (await listRes.json()) as GitHubIssue[];
   const existing = openIssues.find((i) =>
-    i.title.startsWith(ISSUE_TITLE_PREFIX),
+    !i.pull_request && i.title.startsWith(ISSUE_TITLE_PREFIX) && Boolean(i.body?.includes("<!-- ens-watch-managed -->")),
   );
 
   if (summary.alerting.length === 0) {
-    if (existing && autoClose) {
+    if (existing && autoClose && summary.total > 0 && summary.counts.error === 0) {
       await fetchFn(`${base}/repos/${repo}/issues/${existing.number}/comments`, {
         method: "POST",
         headers,
