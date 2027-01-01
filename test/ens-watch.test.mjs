@@ -364,7 +364,7 @@ describe("formatters, webhooks, and GitHub issues", () => {
           number: 7,
           title: "[ens-watch] 1 ENS name expiring or lapsed",
           html_url: "https://github.com/owner/repo/issues/7",
-          body: "old",
+          body: "old <!-- ens-watch-managed -->",
         },
       ]),
     });
@@ -384,10 +384,22 @@ describe("formatters, webhooks, and GitHub issues", () => {
           number: 7,
           title: "[ens-watch] 1 ENS name expiring or lapsed",
           html_url: "https://github.com/owner/repo/issues/7",
-          body: "old",
+          body: "old <!-- ens-watch-managed -->",
         },
       ]),
     });
     assert.equal(closed.action, "closed");
+    const marker = "<!-- ens-watch-managed -->";
+    const issue = {number: 7, title: "[ens-watch] prior alert", html_url: "", body: marker};
+    for (const [result, record] of [
+      [healthySummary, {...issue, body: "manually filed"}],
+      [healthySummary, {...issue, pull_request: {}}],
+      [buildSummary([{...sampleResults[1], status: "error"}], {warnDays: 30, failOn: "expiring", rpcUrl: ""}), issue],
+    ]) {
+      calls.length = 0;
+      const untouched = await syncGitHubIssue(result, {repo: "owner/repo", token: "test", fetchFn: mockFetch([record])});
+      assert.equal(untouched.action, "noop");
+      assert.deepEqual(calls.map(c => c.method), ["GET"]);
+    }
   });
 });
